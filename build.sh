@@ -6,7 +6,7 @@ TARGET_SDK=35
 ANDROID_JAR="$HOME/android-sdk/platforms/android-36/android.jar"
 rm -rf build && mkdir -p build/classes build/dex build/gen
 aapt2 compile --dir res -o build/res.zip
-aapt2 link -I "$ANDROID_JAR" --manifest AndroidManifest.xml --java build/gen --min-sdk-version "$MIN_SDK" --target-sdk-version "$TARGET_SDK" --version-code 7 --version-name 1.6 -o build/base.apk build/res.zip
+aapt2 link -I "$ANDROID_JAR" --manifest AndroidManifest.xml --java build/gen --min-sdk-version "$MIN_SDK" --target-sdk-version "$TARGET_SDK" --version-code 8 --version-name 1.7 -o build/base.apk build/res.zip
 find src build/gen -name '*.java' > build/sources.txt
 javac -source 8 -target 8 -bootclasspath "$ANDROID_JAR" -Xlint:-options -d build/classes @build/sources.txt
 jar cf build/classes.jar -C build/classes .
