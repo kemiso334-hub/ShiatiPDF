@@ -1,0 +1,99 @@
+name: Build Shiati PDF
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Set up Android SDK
+        run: |
+          set -e
+          # Install Android cmdline tools
+          mkdir -p /opt/android-sdk/cmdline-tools
+          cd /opt/android-sdk/cmdline-tools
+          curl -sSLo tools.zip "https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip"
+          unzip -q tools.zip
+          mv cmdline-tools latest
+          rm tools.zip
+          
+          # Accept licenses
+          yes | /opt/android-sdk/cmdline-tools/latest/bin/sdkmanager --licenses > /dev/null 2>&1 || true
+          
+          # Install packages
+          /opt/android-sdk/cmdline-tools/latest/bin/sdkmanager "platforms;android-36" "build-tools;36.0.0" "platform-tools" > /dev/null 2>&1
+          
+          # Add to PATH
+          echo "/opt/android-sdk/cmdline-tools/latest/bin" >> $GITHUB_PATH
+          echo "/opt/android-sdk/platform-tools" >> $GITHUB_PATH
+          echo "/opt/android-sdk/build-tools/36.0.0" >> $GITHUB_PATH
+          echo "ANDROID_SDK_ROOT=/opt/android-sdk" >> $GITHUB_ENV
+
+      - name: Make build script executable
+        run: chmod +x build.sh
+
+      - name: Prepare release signing keys (optional secrets)
+        env:
+          RELEASE_KEYSTORE_B64: ${{ secrets.SHIATI_PDF_RELEASE_KEYSTORE_B64 }}
+          RELEASE_STORE_PASSWORD: ${{ secrets.SHIATI_PDF_RELEASE_STORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.SHIATI_PDF_RELEASE_KEY_ALIAS }}
+        run: |
+          if [ -z "$RELEASE_KEYSTORE_B64" ]; then echo "No release secrets configured - debug build"; exit 0; fi
+          mkdir -p $HOME/.android/release-keys/shiatipdf
+          printf '%s' "$RELEASE_KEYSTORE_B64" | base64 -d > $HOME/.android/release-keys/shiatipdf/shiatipdf-release.p12
+          {
+            echo "storePassword=$RELEASE_STORE_PASSWORD"
+            echo "keyPassword=$RELEASE_STORE_PASSWORD"
+            echo "keyAlias=${RELEASE_KEY_ALIAS:-shiatipdf-release}"
+          } > $HOME/.android/release-keys/shiatipdf/keystore.properties
+          echo "Release signing configured"
+
+      - name: Build APK
+        env:
+          BUILD_AAB: "1"
+        run: ./build.sh
+
+      - name: Verify APK
+        run: |
+          ls -la build/com.karrar.shiatipdf.apk
+          sha256sum build/com.karrar.shiatipdf.apk
+
+      - name: Upload APK as artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ShiatiPDF-apk
+          path: build/com.karrar.shiatipdf.apk
+          retention-days: 30
+
+      - name: Upload AAB as artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ShiatiPDF-aab
+          path: build/com.karrar.shiatipdf.aab
+          retention-days: 30
+          if-no-files-found: ignore
+
+      - name: Create Release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            build/com.karrar.shiatipdf.apk
+            build/com.karrar.shiatipdf.aab
+          generate_release_notes: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
